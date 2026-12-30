@@ -75,3 +75,18 @@ def test_parse_detail_marks_suspended_authorization_inactive():
     result = parse_detail(ET.fromstring(xml), "rzp-2")
     assert result is not None
     assert result["target_activity_active"] is False
+
+
+
+def test_parse_catalogue_supports_code_and_label_attributes():
+    xml = '<Katalog><Zivnost Kod="V21301" Popis="Projektová činnost ve výstavbě"/></Katalog>'
+    assert parse_catalogue(xml, ACTIVITY_LABEL) == [("V21301", ACTIVITY_LABEL)]
+
+
+def test_rzp_xml_serialization_uses_declared_encoding():
+    from zr_cz.sources.rzp import _xml_bytes, q
+    root = ET.Element(q("VerejnyWebDotaz"), {"version": "3.1"})
+    ET.SubElement(root, q("Obec")).text = "České Budějovice"
+    payload = _xml_bytes(root)
+    assert b"encoding='iso-8859-2'" in payload.lower()
+    assert ET.fromstring(payload).find(q("Obec")).text == "České Budějovice"

@@ -138,7 +138,7 @@ class RzpAdapter:
             address_text = _text(address_node)
             result.append(Entrepreneur(
                 ico=ico,
-                subject_type="individual",
+                subject_type="candidate",
                 rzp_id=business_id,
                 business_name=display_name,
                 city=municipality,

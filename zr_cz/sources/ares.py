@@ -1,5 +1,6 @@
 import logging
 import re
+import time
 from typing import Any
 
 import httpx
@@ -22,6 +23,14 @@ class AresClient:
             timeout=settings.ares_request_timeout_seconds,
             headers={"Accept": "application/json", "User-Agent": "zr-cz/0.1"},
         )
+        self._last_request = 0.0
+
+    def _throttle(self) -> None:
+        interval = 60.0 / max(1, self.settings.ares_requests_per_minute)
+        delay = interval - (time.monotonic() - self._last_request)
+        if delay > 0:
+            time.sleep(delay)
+        self._last_request = time.monotonic()
 
     def close(self) -> None:
         self.client.close()
@@ -37,6 +46,7 @@ class AresClient:
             return None
         if not ICO_RE.fullmatch(ico):
             raise ValueError(f"Invalid Czech IČO: {ico!r}")
+        self._throttle()
         response = self.client.get(f"ekonomicke-subjekty/{ico}")
         if response.status_code == 404:
             return None

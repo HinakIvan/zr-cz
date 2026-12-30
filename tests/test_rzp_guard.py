@@ -1,7 +1,7 @@
 import xml.etree.ElementTree as ET
 
 from zr_cz.config import Settings
-from zr_cz.sources.rzp import ACTIVITY_LABEL, NS, RzpAdapter, RzpError, parse_detail
+from zr_cz.sources.rzp import ACTIVITY_LABEL, NS, RzpAdapter, RzpError, parse_catalogue, parse_detail
 
 
 def test_rzp_disabled_by_default():

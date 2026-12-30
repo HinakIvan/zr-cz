@@ -26,7 +26,11 @@ def q(name: str) -> str:
     return f"{{{NS}}}{name}"
 
 
-def _xml_bytes(root: ET.Element) -> bytes:\n    return ET.tostring(root, encoding="iso-8859-2", xml_declaration=True)\n\n\ndef _text(node: ET.Element | None) -> str | None:
+def _xml_bytes(root: ET.Element) -> bytes:
+    return ET.tostring(root, encoding="iso-8859-2", xml_declaration=True)
+
+
+def _text(node: ET.Element | None) -> str | None:
     if node is None:
         return None
     value = (node.text or "").strip()

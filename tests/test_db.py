@@ -21,6 +21,17 @@ def test_upsert_and_deduplicate(tmp_path):
     rows = db.export_rows()
     assert len(rows) == 1
     assert "JAN@example.cz" in rows[0]["emails"]
+    db.add_contact(Contact(
+        ico="12345678", contact_type="phone", value="777 123 456",
+        source_url="https://example.cz/contact",
+    ))
+    db.add_contact(Contact(
+        ico="12345678", contact_type="phone", value="+420 777 123 456",
+        source_url="https://example.cz/kontakt",
+    ))
+    assert db.conn.execute(
+        "SELECT COUNT(*) FROM contacts WHERE contact_type='phone'"
+    ).fetchone()[0] == 1
     db.close()
 
 

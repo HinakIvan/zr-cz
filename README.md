@@ -28,7 +28,7 @@ python -m zr_cz init-db
 
 ## Configure RŽP
 
-The official RŽP XML 3.1 endpoint is preconfigured. First obtain the exact activity code:
+The [official RŽP XML 3.1 interface specification](https://rzp.gov.cz/docs/RZP02_XML_31.pdf) documents the POST/XML contract, the `KriteriaZivnost` query, municipality filter, result records and detail lookup. The official endpoint is preconfigured. First obtain the exact activity code:
 
 ```bash
 python -m zr_cz catalogue

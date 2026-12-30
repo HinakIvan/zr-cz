@@ -1,6 +1,8 @@
 import logging
 import re
-from urllib.parse import urljoin, urlparse
+import time
+from urllib.parse import urlparse
+from urllib.robotparser import RobotFileParser
 
 import httpx
 from bs4 import BeautifulSoup
@@ -13,14 +15,14 @@ from zr_cz.models import Contact
 log = logging.getLogger(__name__)
 EMAIL_RE = re.compile(r"(?i)(?<![\\w.+-])[\\w.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+")
 PHONE_RE = re.compile(r"(?<!\\w)(?:\\+420\\s?)?(?:\\d[\\s.-]?){9}(?!\\w)")
-SKIP_SCHEMES = ("mailto:", "tel:", "javascript:")
 
 
 class PublicContactFinder:
-    """Extract contacts only from a website URL already supplied/verified.
+    """Collect contacts from the subject's own public website only.
 
-    It does not search the web, guess domains, bypass access controls or crawl
-    arbitrary third-party directories. Respect robots.txt, terms and rate limits.
+    The website must be independently supplied or confirmed. No guessed
+    domains, personal-email generation, directory crawling or access-control
+    circumvention is performed.
     """
 
     def __init__(self, settings: Settings, db: Database):
@@ -31,9 +33,26 @@ class PublicContactFinder:
             follow_redirects=True,
             headers={"User-Agent": settings.contacts_user_agent},
         )
+        self._last_request = 0.0
 
     def close(self) -> None:
         self.client.close()
+
+    def _allowed_by_robots(self, url: str) -> bool:
+        parsed = urlparse(url)
+        robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
+        try:
+            response = self.client.get(robots_url)
+            if response.status_code == 404:
+                return True
+            response.raise_for_status()
+            parser = RobotFileParser()
+            parser.set_url(robots_url)
+            parser.parse(response.text.splitlines())
+            return parser.can_fetch(self.settings.contacts_user_agent, url)
+        except httpx.HTTPError as exc:
+            log.warning("Could not verify robots.txt for %s: %s; skipping host", parsed.netloc, exc)
+            return False
 
     @retry(
         retry=retry_if_exception_type((httpx.TimeoutException, httpx.TransportError)),
@@ -45,6 +64,14 @@ class PublicContactFinder:
         parsed = urlparse(url)
         if parsed.scheme != "https" or not parsed.netloc:
             raise ValueError("Only absolute HTTPS website URLs are accepted")
+        if not self._allowed_by_robots(url):
+            log.info("robots.txt disallows or could not verify %s", url)
+            return ""
+        interval = 60.0 / max(1, self.settings.contacts_requests_per_minute)
+        delay = interval - (time.monotonic() - self._last_request)
+        if delay > 0:
+            time.sleep(delay)
+        self._last_request = time.monotonic()
         response = self.client.get(url)
         response.raise_for_status()
         if "text/html" not in response.headers.get("content-type", ""):
@@ -58,7 +85,8 @@ class PublicContactFinder:
         soup = BeautifulSoup(html, "html.parser")
         text = soup.get_text(" ", strip=True)
         found: set[tuple[str, str]] = set()
-        for href in [a.get("href", "") for a in soup.select("a[href]")]:
+        for anchor in soup.select("a[href]"):
+            href = anchor.get("href", "").strip()
             lower = href.lower()
             if lower.startswith("mailto:"):
                 value = href[7:].split("?", 1)[0].strip()
@@ -70,9 +98,6 @@ class PublicContactFinder:
                     found.add(("phone", value))
         for value in EMAIL_RE.findall(text):
             found.add(("email", value.rstrip(".,;:")))
-
-        # A phone regex is intentionally conservative; it only extracts
-        # Czech-shaped numbers and stores the source page for manual validation.
         for value in PHONE_RE.findall(text):
             compact = re.sub(r"\\D", "", value)
             if len(compact) in (9, 12):
@@ -82,7 +107,7 @@ class PublicContactFinder:
         for kind, value in found:
             self.db.add_contact(Contact(
                 ico=ico, contact_type=kind, value=value,
-                source_url=website, confidence=0.65,
+                source_url=website, confidence=0.8,
             ))
             count += 1
         self.db.add_contact(Contact(

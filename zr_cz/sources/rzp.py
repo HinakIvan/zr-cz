@@ -109,8 +109,10 @@ def parse_detail(root: ET.Element, rzp_id: str, activity_label: str = ACTIVITY_L
                 continue
             normalized = " ".join(value.casefold().split())
             validity_node = trade.find(q("PlatnostOpravneni"))
-            suspended = trade.find(q("Pozastaveni"))
-            active_suspension = suspended is not None and suspended.find(q("PozastaveniAktivni")) is not None
+            suspensions = trade.findall(q("Pozastaveni"))
+            active_suspension = any(
+                item.find(q("PozastaveniAktivni")) is not None for item in suspensions
+            )
             terminated = trade.find(q("Zanik"))
             trade_active = validity_node is not None and not active_suspension and terminated is None
             valid_until = None

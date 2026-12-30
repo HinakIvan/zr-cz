@@ -1,5 +1,7 @@
+import xml.etree.ElementTree as ET
+
 from zr_cz.config import Settings
-from zr_cz.sources.rzp import RzpAdapter, RzpError
+from zr_cz.sources.rzp import ACTIVITY_LABEL, NS, RzpAdapter, RzpError, parse_detail
 
 
 def test_rzp_disabled_by_default():
@@ -25,9 +27,6 @@ def test_rzp_never_claims_ready_without_schema_validation():
 
 
 def test_parse_detail_keeps_only_current_individual_authorization():
-    import xml.etree.ElementTree as ET
-    from zr_cz.sources.rzp import ACTIVITY_LABEL, NS, parse_detail
-
     xml = f"""<VerejnyWebOdpoved xmlns="{NS}" version="3.1">
       <PodnikatelVypis><PodnikatelDetail>
         <PodnikatelOsoba><ZucastnenaOsobaDetail>
@@ -51,9 +50,6 @@ def test_parse_detail_keeps_only_current_individual_authorization():
 
 
 def test_parse_detail_rejects_company():
-    import xml.etree.ElementTree as ET
-    from zr_cz.sources.rzp import NS, parse_detail
-
     xml = f"""<VerejnyWebOdpoved xmlns="{NS}" version="3.1">
       <PodnikatelVypis><PodnikatelDetail><ObchodniJmeno Popis="Název"/></PodnikatelDetail></PodnikatelVypis>
     </VerejnyWebOdpoved>"""
@@ -62,9 +58,6 @@ def test_parse_detail_rejects_company():
 
 
 def test_parse_detail_marks_suspended_authorization_inactive():
-    import xml.etree.ElementTree as ET
-    from zr_cz.sources.rzp import ACTIVITY_LABEL, NS, parse_detail
-
     xml = f"""<VerejnyWebOdpoved xmlns="{NS}" version="3.1">
       <PodnikatelVypis><PodnikatelDetail>
         <PodnikatelOsoba><ZucastnenaOsobaDetail>

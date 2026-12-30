@@ -151,11 +151,32 @@ class Database:
         """
         return [dict(row) for row in self.conn.execute(query).fetchall()]
 
+    def get_verified_without_website(self, limit: int = 100) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.conn.execute(
+            """SELECT e.* FROM entrepreneurs e
+               WHERE e.subject_type='individual' AND e.activity_active=1
+               AND NOT EXISTS (
+                 SELECT 1 FROM contacts c WHERE c.ico=e.ico AND c.contact_type='website'
+               )
+               ORDER BY e.updated_at DESC LIMIT ?""", (limit,)
+        ).fetchall()]
+
     def get_candidates(self, limit: int = 100) -> list[dict[str, Any]]:
         return [dict(row) for row in self.conn.execute(
             "SELECT * FROM entrepreneurs WHERE subject_type='candidate' AND rzp_id IS NOT NULL "
             "ORDER BY updated_at DESC LIMIT ?", (limit,)
         ).fetchall()]
+
+    def save_authorization(self, ico: str, activity_name: str, activity_code: str | None,
+                           active: bool, source_url: str | None = None) -> None:
+        self.conn.execute(
+            """INSERT INTO authorizations
+               (ico,activity_name,activity_code,active,source_url,retrieved_at)
+               VALUES (?,?,?,?,?,?)""",
+            (ico, activity_name, activity_code, int(active), source_url,
+             datetime.now(timezone.utc).isoformat()),
+        )
+        self.conn.commit()
 
     def count_entrepreneurs(self) -> int:
         return int(self.conn.execute(

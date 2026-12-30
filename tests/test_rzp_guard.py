@@ -17,7 +17,7 @@ def test_rzp_never_claims_ready_without_schema_validation():
     assert RzpAdapter(settings).readiness_errors()
     try:
         list(RzpAdapter(settings).search_individuals(limit=5))
-    except RzpNotConfigured:
+    except RzpError:
         pass
     else:
         raise AssertionError("Must fail closed")

@@ -13,8 +13,8 @@ from zr_cz.db import Database
 from zr_cz.models import Contact
 
 log = logging.getLogger(__name__)
-EMAIL_RE = re.compile(r"(?i)(?<![\\w.+-])[\\w.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+")
-PHONE_RE = re.compile(r"(?<!\\w)(?:\\+420\\s?)?(?:\\d[\\s.-]?){9}(?!\\w)")
+EMAIL_RE = re.compile(r"(?i)(?<![A-Za-z0-9_.+-])[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:[.][A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+")
+PHONE_RE = re.compile(r"(?<![A-Za-z0-9])(?:[+]420[ ]?)?(?:[0-9][ .-]?){9}(?![A-Za-z0-9])")
 
 
 class PublicContactFinder:
@@ -99,7 +99,7 @@ class PublicContactFinder:
         for value in EMAIL_RE.findall(text):
             found.add(("email", value.rstrip(".,;:")))
         for value in PHONE_RE.findall(text):
-            compact = re.sub(r"\\D", "", value)
+            compact = "".join(ch for ch in value if ch.isdigit())
             if len(compact) in (9, 12):
                 found.add(("phone", value.strip()))
 

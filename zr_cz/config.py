@@ -31,12 +31,9 @@ class Settings(BaseSettings):
     ares_request_timeout_seconds: int = 20
     ares_requests_per_minute: int = 30
 
-    contacts_enabled: bool = False
     contacts_user_agent: str = "zr-cz-research/0.1"
     contacts_requests_per_minute: int = 10
     contacts_max_pages_per_subject: int = 3
-    contacts_allow_search_engine: bool = False
-    contacts_max_concurrent: int = 2
 
     @cached_property
     def db_path(self) -> Path:

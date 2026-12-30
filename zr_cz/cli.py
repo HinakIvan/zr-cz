@@ -260,7 +260,7 @@ def contacts(
                 continue
             try:
                 count += finder.collect(ico, website)
-            except Exception as exc:
+            except (httpx.HTTPError, ValueError) as exc:
                 log.warning("Contact extraction failed for IČO %s: %s", ico, exc)
                 db.record_source(ico, "website", website, "contact_error", str(exc))
         console.print(f"Contact values found: {count}")

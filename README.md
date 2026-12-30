@@ -1,99 +1,140 @@
-# zr-cz — Czech trade-register research and export
+# zr-cz — Czech OSVČ research and public business contacts
 
-A Python CLI for collecting and organizing **publicly available business-register data** about natural persons (OSVČ) whose trade authorization includes `Projektová činnost ve výstavbě`.
+Python 3.11+ CLI for identifying Czech natural-person entrepreneurs whose RŽP authorization includes **Projektová činnost ve výstavbě**, validating their current authorization, enriching records with ARES, and extracting public business contacts from websites supplied as verified URLs.
 
-## Important scope and limitations
+## What it does
 
-- The application is designed for compliant, rate-limited use of official public sources.
-- The RŽP search interface/API must be verified against its current official documentation before any nationwide run. The application does **not** assume that one query or an unverified endpoint returns all people.
-- RŽP XML 3.1 endpoint and municipality-search request are implemented. The exact activity code must be obtained from the live official catalogue. Nationwide iteration, detailed person/authorization validation, result-cap detection and completeness proof are not yet wired, so full collection remains gated.
-- ARES is used only as a secondary enrichment/validation source; it is not treated as a source of trade-authorization activity.
-- Contact discovery is restricted to public business contact details published by the relevant person/business. Every contact stores its source URL and retrieval timestamp. No personal-email guessing, private databases, login circumvention, CAPTCHA circumvention, or bulk scraping against site terms.
-- Public availability does not automatically make contact details lawful for any marketing use. Check GDPR and Czech rules for each intended use.
+1. Searches the official Czech Trade Licensing Register (RŽP) XML 3.1 by activity code and municipality.
+2. Fetches the detail for each result and keeps only natural persons with the target authorization currently not suspended or terminated.
+3. Stores verified records in SQLite, keyed by IČO, with source provenance and job checkpoints.
+4. Optionally enriches records with ARES. ARES does **not** provide email, phone or website fields.
+5. Extracts public email and phone values from verified HTTPS business websites, checking `robots.txt` and recording the exact source URL.
+6. Exports CSV or Excel.
 
-## Features
+The program does not invent contact data, guess personal email addresses, or assume a company website based on a person's name. Websites must be supplied in a reviewed CSV.
 
-- SQLite storage with unique IČO and normalized contacts
-- Test mode and bounded limits
-- Resume-friendly job/checkpoint tables
-- Deduplication and per-source provenance
-- CSV and XLSX export
-- Structured logging and retry/backoff
-- Separate RŽP, ARES and public-website adapters
-- No fabricated records: unverified/unavailable data remains blank
-
-## Quick start
-
-Python 3.11+ is recommended.
+## Setup (macOS)
 
 ```bash
 git clone https://github.com/HinakIvan/zr-cz.git
 cd zr-cz
 python3 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\\Scripts\\activate
-pip install -r requirements.txt
+source .venv/bin/activate
+pip install -e ".[dev]"
 cp .env.example .env
 python -m zr_cz doctor
 python -m zr_cz init-db
 ```
 
-## Commands
+## Configure RŽP
+
+The official RŽP XML 3.1 endpoint is preconfigured. First obtain the exact activity code:
 
 ```bash
-# Validate local configuration and source adapter readiness
-python -m zr_cz doctor
-
-# Inspect the official activity-code catalogue (when configured)
 python -m zr_cz catalogue
+```
 
-# Read the exact activity code from the official catalogue
-python -m zr_cz catalogue
+Put the exact returned code into `.env`:
 
-# Check the official XML API readiness without launching a nationwide scan
-python -m zr_cz doctor
+```dotenv
+RZP_ENABLED=true
+RZP_ACTIVITY_CODE=THE_VERIFIED_CODE
+RZP_SCHEMA_VERIFIED=true
+RZP_REQUESTS_PER_MINUTE=20
+```
 
-# Current status: test/full collection is gated until municipality traversal and detail validation are complete.
-python -m zr_cz run --mode test --limit 5
+`RZP_SCHEMA_VERIFIED=true` is an explicit operator acknowledgement that the official XML 3.1 contract has been checked. The application sends XML in ISO-8859-2, as specified by RŽP.
 
-# Nationwide collection remains disabled until completeness/coverage is proven.
-python -m zr_cz run --mode full
+## Test run — maximum 5 verified people
 
-# Enrich already stored entrepreneurs with ARES
-python -m zr_cz enrich --source ares --limit 100
+The default test municipality is Praha. You can choose another municipality:
 
-# Discover contacts on verified public websites only
-python -m zr_cz contacts --limit 100
+```bash
+python -m zr_cz run --mode test --limit 5 --municipality Brno
+```
 
-# Export
+Test mode searches only the one named municipality and stops after 5 verified individual records. It does not scan all Czechia.
+
+## Full run
+
+Prepare a CSV file from an official municipality dataset. It must contain a header named `name`, for example:
+
+```csv
+name
+Praha
+Brno
+Ostrava
+```
+
+This tiny example is for testing the CSV format only; it is **not** a complete Czech municipality list. For nationwide coverage, use the complete, current RÚIAN municipality dataset from ČÚZK and retain its release date and licence.
+
+After the test run succeeds, explicitly enable full collection in `.env`:
+
+```dotenv
+RZP_FULL_RUN_ACKNOWLEDGED=true
+```
+
+Then run:
+
+```bash
+python -m zr_cz run --mode full --limit 100000 --municipalities-csv data/municipalities.csv
+```
+
+The service's response does not provide a paging contract for this activity query. The parser therefore flags municipalities where the response reaches the configured result cap. Such municipalities must be reviewed separately; the program does not claim exhaustive coverage when a result cap may have been reached.
+
+The full-run checkpoint is stored in SQLite. Re-running the same mode resumes after the last completed municipality. Use a fresh checkpoint key/database if you intentionally want a full rescan.
+
+## Public contact extraction
+
+ARES does not return public phone, email or website details. To avoid false matches, provide a CSV of websites that have been independently matched to each IČO:
+
+```csv
+ico,website
+12345678,https://example.cz/kontakt
+```
+
+Run:
+
+```bash
+python -m zr_cz contacts --website-csv data/websites.csv --limit 100
+```
+
+The collector checks the site's `robots.txt`, only requests HTTPS pages, rate-limits requests and records the page URL beside each extracted contact. A website URL is stored as a website contact. Email and phone values should still be reviewed before use.
+
+## Enrich and export
+
+```bash
+python -m zr_cz enrich --limit 100
 python -m zr_cz export --format xlsx
 python -m zr_cz export --format csv
 ```
 
-## RŽP adapter configuration
+Exports are written to `exports/`. The SQLite database is stored in `data/zr_cz.sqlite3`.
 
-See `.env.example`. The documented XML 3.1 endpoint is preconfigured. Obtain the exact activity code using `python -m zr_cz catalogue`. The RŽP adapter uses one municipality per search request.
-
-A nationwide search by municipalities is only valid if the API's actual semantics support it and the result cap/paging behaviour is known. The municipality dataset must also be sourced from an official RÚIAN dataset and stored with its release date and licence.
-
-## Data model
-
-- `entrepreneurs`: IČO, subject type, public name, registered address, activity and status
-- `authorizations`: activity name/code and validity dates
-- `contacts`: email/phone/website, public source URL, retrieval time and confidence
-- `source_records`: provenance and original-source metadata (not raw sensitive payloads)
-- `jobs` / `checkpoints`: progress and resumability
-
-## Data handling
-
-The database is local. Do not commit `.env`, the SQLite database, exports, logs, or collected personal data. See `.gitignore`.
-
-## Development
+## Commands
 
 ```bash
-pytest
+python -m zr_cz doctor
+python -m zr_cz init-db
+python -m zr_cz catalogue
+python -m zr_cz run --mode test --limit 5 --municipality Praha
+python -m zr_cz run --mode full --limit 100000 --municipalities-csv data/municipalities.csv
+python -m zr_cz enrich --limit 100
+python -m zr_cz contacts --website-csv data/websites.csv --limit 100
+python -m zr_cz export --format xlsx
+python -m zr_cz export --format csv
+```
+
+## Data protection and responsible use
+
+The project processes public business-register information, including personal data of sole traders. Public accessibility is not blanket permission for direct marketing. Before using contact data, assess GDPR lawful basis, transparency, purpose limitation, data minimisation and applicable Czech electronic-marketing rules. Respect source terms, robots.txt and rate limits. Do not commit `.env`, the local database, logs or exports.
+
+## CI / development
+
+```bash
+pip install -e ".[dev]"
+pytest -q
 ruff check .
 ```
 
-## License
-
-Private project. Add a license only after deciding how collected data and derived outputs may be used.
+GitHub Actions runs installation, bytecode compilation, tests and Ruff on pushes and pull requests.

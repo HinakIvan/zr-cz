@@ -4,14 +4,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
+import typer
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
-import typer
 
 from zr_cz.config import Settings
 from zr_cz.db import Database
 from zr_cz.logging_config import configure_logging
+from zr_cz.models import Entrepreneur
 from zr_cz.services.contacts import PublicContactFinder
 from zr_cz.services.export import export_csv, export_xlsx
 from zr_cz.services.municipalities import load_municipalities_csv, load_websites_csv
@@ -216,7 +217,6 @@ def enrich(limit: int = typer.Option(100, min=1, max=100000)) -> None:
 
 
 def db_row_to_person(row: dict):
-    from zr_cz.models import Entrepreneur
     return Entrepreneur(
         ico=row["ico"], rzp_id=row.get("rzp_id"), subject_type=row["subject_type"],
         first_name=row.get("first_name"), last_name=row.get("last_name"),
@@ -227,6 +227,7 @@ def db_row_to_person(row: dict):
         activity_active=bool(row["activity_active"]) if row.get("activity_active") is not None else None,
         registration_status=row.get("registration_status"), source=row["source"],
         source_url=row.get("source_url"), last_checked=row.get("last_checked"),
+        raw_metadata=json.loads(row.get("raw_metadata") or "{}"),
     )
 
 

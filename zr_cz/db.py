@@ -114,13 +114,25 @@ class Database:
         self.conn.commit()
 
     def add_contact(self, contact: Contact) -> None:
-        normalized = contact.value.strip().lower() if contact.contact_type == "email" else contact.value.strip()
+        value = contact.value.strip()
+        if contact.contact_type == "email":
+            normalized = value.casefold()
+        elif contact.contact_type == "phone":
+            normalized = "".join(char for char in value if char.isdigit())
+        else:
+            normalized = value.casefold().rstrip("/")
         now = contact.retrieved_at or datetime.now(UTC).isoformat()
+        existing = self.conn.execute(
+            "SELECT 1 FROM contacts WHERE ico=? AND contact_type=? AND normalized_value=? LIMIT 1",
+            (contact.ico, contact.contact_type, normalized),
+        ).fetchone()
+        if existing:
+            return
         self.conn.execute(
             """INSERT OR IGNORE INTO contacts
                (ico,contact_type,value,normalized_value,source_url,confidence,retrieved_at)
                VALUES (?,?,?,?,?,?,?)""",
-            (contact.ico, contact.contact_type, contact.value.strip(), normalized,
+            (contact.ico, contact.contact_type, value, normalized,
              contact.source_url, contact.confidence, now),
         )
         self.conn.commit()

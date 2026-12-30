@@ -90,3 +90,46 @@ def test_rzp_xml_serialization_uses_declared_encoding():
     payload = _xml_bytes(root)
     assert b"encoding='iso-8859-2'" in payload.lower()
     assert ET.fromstring(payload).find(q("Obec")).text == "České Budějovice"
+
+
+
+def test_parse_detail_extracts_public_contacts_from_additional_information():
+    xml = f"""<VerejnyWebOdpoved xmlns="{NS}" version="3.1">
+      <PodnikatelVypis><PodnikatelDetail>
+        <PodnikatelOsoba><ZucastnenaOsobaDetail>
+          <Jmeno Popis="Jméno"><Hodnota>Jan</Hodnota></Jmeno>
+          <Prijmeni Popis="Příjmení"><Hodnota>Novák</Hodnota></Prijmeni>
+        </ZucastnenaOsobaDetail></PodnikatelOsoba>
+        <IdentifikacniCislo Popis="IČO"><PlatnostHodnoty><Hodnota>12345678</Hodnota></PlatnostHodnoty></IdentifikacniCislo>
+        <DoplnkoveInformace Popis="Doplňující informace">
+          <TextDoplnkoveInformace>Kontakt: info@example.cz, tel. +420 777 123 456, www.example.cz</TextDoplnkoveInformace>
+        </DoplnkoveInformace>
+        <SeznamZivnosti Popis="Živnosti"><Zivnost Popis="živnost">
+          <Predmet><Hodnota>{ACTIVITY_LABEL}</Hodnota></Predmet>
+          <PlatnostOpravneni Popis="Platnost"><Hodnota>Platné</Hodnota></PlatnostOpravneni>
+        </Zivnost></SeznamZivnosti>
+      </PodnikatelDetail></PodnikatelVypis>
+    </VerejnyWebOdpoved>"""
+    result = parse_detail(ET.fromstring(xml), "rzp-contact")
+    assert result is not None
+    assert {item["type"] for item in result["contacts"]} == {"email", "phone", "website"}
+
+
+def test_parse_detail_marks_active_interruption_inactive():
+    xml = f"""<VerejnyWebOdpoved xmlns="{NS}" version="3.1">
+      <PodnikatelVypis><PodnikatelDetail>
+        <PodnikatelOsoba><ZucastnenaOsobaDetail>
+          <Jmeno Popis="Jméno"><Hodnota>Eva</Hodnota></Jmeno>
+          <Prijmeni Popis="Příjmení"><Hodnota>Svobodová</Hodnota></Prijmeni>
+        </ZucastnenaOsobaDetail></PodnikatelOsoba>
+        <IdentifikacniCislo Popis="IČO"><PlatnostHodnoty><Hodnota>87654321</Hodnota></PlatnostHodnoty></IdentifikacniCislo>
+        <SeznamZivnosti Popis="Živnosti"><Zivnost Popis="živnost">
+          <Predmet><Hodnota>{ACTIVITY_LABEL}</Hodnota></Predmet>
+          <PlatnostOpravneni Popis="Platnost"><Hodnota>Platné</Hodnota></PlatnostOpravneni>
+          <Preruseni Popis="Přerušení"><PreruseniAktivni><PreruseniOd Popis="Od">2026-01-01</PreruseniOd></PreruseniAktivni></Preruseni>
+        </Zivnost></SeznamZivnosti>
+      </PodnikatelDetail></PodnikatelVypis>
+    </VerejnyWebOdpoved>"""
+    result = parse_detail(ET.fromstring(xml), "rzp-interrupted")
+    assert result is not None
+    assert result["target_activity_active"] is False

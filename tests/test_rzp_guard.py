@@ -1,5 +1,5 @@
 from zr_cz.config import Settings
-from zr_cz.sources.rzp import RzpAdapter, RzpNotConfigured
+from zr_cz.sources.rzp import RzpAdapter, RzpError
 
 
 def test_rzp_disabled_by_default():

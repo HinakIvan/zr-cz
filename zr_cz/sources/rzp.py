@@ -19,7 +19,7 @@ DEFAULT_CATALOGUE = "https://rzp.gov.cz/rzp/api-ext/srv/ciselniky/v1/publikace/s
 ACTIVITY_LABEL = "Projektová činnost ve výstavbě"
 EMAIL_RE = re.compile(r"(?i)(?<![A-Za-z0-9_.+-])[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:[.][A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+")
 PHONE_RE = re.compile(r"(?<![A-Za-z0-9])(?:[+]420[ ]?)?(?:[0-9][ .-]?){9}(?![A-Za-z0-9])")
-WEBSITE_RE = re.compile(r"(?i)(?:https?://|www\\.)[A-Z0-9][A-Z0-9.-]+\\.[A-Z]{2,}(?:/[^\\s<>]*)?")
+WEBSITE_RE = re.compile(r"(?i)(?:https?://|www[.])[A-Z0-9][A-Z0-9.-]+[.][A-Z]{2,}(?:/[^ <>]*)?")
 
 
 class RzpError(RuntimeError):

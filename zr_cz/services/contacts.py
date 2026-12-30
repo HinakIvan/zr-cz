@@ -1,3 +1,4 @@
+import ipaddress
 import logging
 import re
 import time
@@ -30,7 +31,7 @@ class PublicContactFinder:
         self.db = db
         self.client = httpx.Client(
             timeout=15,
-            follow_redirects=True,
+            follow_redirects=False,
             headers={"User-Agent": settings.contacts_user_agent},
         )
         self._last_request = 0.0
@@ -64,6 +65,15 @@ class PublicContactFinder:
         parsed = urlparse(url)
         if parsed.scheme != "https" or not parsed.netloc:
             raise ValueError("Only absolute HTTPS website URLs are accepted")
+        host = parsed.hostname or ""
+        if host.casefold() in {"localhost", "localhost.localdomain"}:
+            raise ValueError("Local website addresses are not allowed")
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address is not None and not address.is_global:
+            raise ValueError("Private or reserved IP addresses are not allowed")
         if not self._allowed_by_robots(url):
             log.info("robots.txt disallows or could not verify %s", url)
             return ""

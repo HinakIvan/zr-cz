@@ -4,10 +4,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
-import typer
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
+import typer
 
 from zr_cz.config import Settings
 from zr_cz.db import Database
@@ -16,9 +16,7 @@ from zr_cz.services.contacts import PublicContactFinder
 from zr_cz.services.export import export_csv, export_xlsx
 from zr_cz.services.municipalities import load_municipalities_csv, load_websites_csv
 from zr_cz.sources.ares import AresClient
-from zr_cz.sources.rzp import (
-    ACTIVITY_LABEL, DEFAULT_CATALOGUE, RzpAdapter, parse_catalogue,
-)
+from zr_cz.sources.rzp import ACTIVITY_LABEL, DEFAULT_CATALOGUE, RzpAdapter, parse_catalogue
 
 app = typer.Typer(no_args_is_help=True, help="Czech OSVČ public-register research tool.")
 console = Console()

@@ -8,7 +8,7 @@ Python 3.11+ CLI for identifying Czech natural-person entrepreneurs whose RŽP a
 2. Fetches the detail for each result and keeps only natural persons with the target authorization currently not suspended or terminated.
 3. Stores verified records in SQLite, keyed by IČO, with source provenance and job checkpoints.
 4. Optionally enriches records with ARES. ARES does **not** provide email, phone or website fields.
-5. Extracts public email and phone values from verified HTTPS business websites, checking `robots.txt` and recording the exact source URL.
+5. Extracts any explicitly published contact values present in RŽP's free-text additional-information fields. It can also extract public email/phone details from verified HTTPS business websites, checking `robots.txt` and recording the exact source URL.
 6. Exports CSV or Excel.
 
 The program does not invent contact data, guess personal email addresses, or assume a company website based on a person's name. Websites must be supplied in a reviewed CSV.
@@ -86,7 +86,7 @@ The full-run checkpoint is stored in SQLite. Re-running the same mode resumes af
 
 ## Public contact extraction
 
-ARES does not return public phone, email or website details. To avoid false matches, provide a CSV of websites that have been independently matched to each IČO:
+ARES does not return public phone, email or website details. RŽP's structured XML schema also has no dedicated phone/email fields; the parser checks its free-text additional-information fields, but these may be empty. To find more contacts, provide a CSV of websites that have been independently matched to each IČO:
 
 ```csv
 ico,website

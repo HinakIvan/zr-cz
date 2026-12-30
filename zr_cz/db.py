@@ -64,6 +64,11 @@ class Database:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA)
+        columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(entrepreneurs)")
+        }
+        if "rzp_id" not in columns:
+            self.conn.execute("ALTER TABLE entrepreneurs ADD COLUMN rzp_id TEXT")
         self.conn.commit()
 
     def close(self) -> None:

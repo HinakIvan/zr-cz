@@ -73,15 +73,11 @@ def run(
                 console.print(f" • {error}")
             console.print("No network requests were made and no sample records were fabricated.")
             raise typer.Exit(2)
-        # RzpAdapter currently fails closed until an independently validated mapping is added.
-        records = adapter.search_individuals(limit=limit)
-        count = 0
-        for person in records:
-            db.upsert_entrepreneur(person)
-            count += 1
-            if count >= limit:
-                break
-        console.print(f"Stored {count} OSVČ records.")
+        console.print("[yellow]The RŽP API is configured, but no nationwide municipality list "
+                      "or detail completeness proof has been supplied.[/yellow]")
+        console.print("Run --mode test only after you configure the municipality CSV and "
+                      "the validated detail verification workflow.")
+        raise typer.Exit(2)
     finally:
         db.close()
 

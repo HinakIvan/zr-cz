@@ -139,6 +139,7 @@ class RzpAdapter:
             result.append(Entrepreneur(
                 ico=ico,
                 subject_type="individual",
+                rzp_id=business_id,
                 business_name=display_name,
                 city=municipality,
                 activity_name="Projektová činnost ve výstavbě",

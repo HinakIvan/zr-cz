@@ -247,8 +247,8 @@ class RzpAdapter:
         detail = self.detail(candidate["rzp_id"])
         if not detail or detail.get("subject_type") != "individual":
             return None
-        if detail.get("ico") and detail["ico"] != candidate["ico"]:
-            log.warning("IČO mismatch for RŽP id %s; skipping", candidate["rzp_id"])
+        if detail.get("ico") != candidate["ico"]:
+            log.warning("Missing or mismatched IČO for RŽP id %s; skipping", candidate["rzp_id"])
             return None
         if not detail.get("target_activity_active"):
             return None

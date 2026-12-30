@@ -8,6 +8,8 @@ from zr_cz.sources.rzp import (
     RzpError,
     parse_catalogue,
     parse_detail,
+    q,
+    _xml_bytes,
 )
 
 
@@ -91,7 +93,6 @@ def test_parse_catalogue_supports_code_and_label_attributes():
 
 
 def test_rzp_xml_serialization_uses_declared_encoding():
-    from zr_cz.sources.rzp import _xml_bytes, q
     root = ET.Element(q("VerejnyWebDotaz"), {"version": "3.1"})
     ET.SubElement(root, q("Obec")).text = "České Budějovice"
     payload = _xml_bytes(root)

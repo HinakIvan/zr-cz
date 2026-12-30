@@ -1,7 +1,8 @@
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 import typer
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
@@ -10,9 +11,9 @@ from rich.table import Table
 from zr_cz.config import Settings
 from zr_cz.db import Database
 from zr_cz.logging_config import configure_logging
+from zr_cz.services.contacts import PublicContactFinder
 from zr_cz.services.export import export_csv, export_xlsx
 from zr_cz.services.municipalities import load_municipalities_csv, load_websites_csv
-from zr_cz.services.contacts import PublicContactFinder
 from zr_cz.sources.ares import AresClient
 from zr_cz.sources.rzp import (
     ACTIVITY_LABEL, DEFAULT_CATALOGUE, RzpAdapter, parse_catalogue,
@@ -59,8 +60,6 @@ def init_db() -> None:
 @app.command()
 def catalogue() -> None:
     """Download the official RŽP activity catalogue and locate the target activity."""
-    import httpx
-
     response = httpx.get(DEFAULT_CATALOGUE, timeout=30, follow_redirects=True)
     response.raise_for_status()
     matches = parse_catalogue(response.text, ACTIVITY_LABEL)
@@ -88,7 +87,7 @@ def run(
         raise typer.BadParameter("mode must be test or full")
     settings, db = runtime()
     adapter = RzpAdapter(settings)
-    started = datetime.now(timezone.utc).isoformat()
+    started = datetime.now(UTC).isoformat()
     job_id = None
     try:
         errors = adapter.readiness_errors()

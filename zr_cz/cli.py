@@ -1,3 +1,4 @@
+import json
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
@@ -204,6 +205,7 @@ def enrich(limit: int = typer.Option(100, min=1, max=100000)) -> None:
                 continue
             person = db_row_to_person(dict(row))
             person.raw_metadata = {**(person.raw_metadata or {}), "ares": payload}
+            person.source = "RŽP+ARES"
             db.upsert_entrepreneur(person)
             db.record_source(person.ico, "ARES", f"{settings.ares_base_url}/ekonomicke-subjekty/{person.ico}",
                              "enriched")

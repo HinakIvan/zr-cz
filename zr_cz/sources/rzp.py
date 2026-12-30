@@ -158,13 +158,66 @@ class RzpAdapter:
             ))
         return result
 
+    def detail(self, rzp_id: str) -> dict[str, object] | None:
+        root = ET.Element(q("VerejnyWebDotaz"), {"version": "3.1"})
+        ET.SubElement(root, q("PodnikatelID")).text = rzp_id
+        ET.SubElement(root, q("Historie")).text = "0"
+        ET.SubElement(root, q("DruhVypisu")).text = "xml"
+        response = self._post_xml(ET.tostring(root, encoding="unicode", xml_declaration=True))
+        detail = response.find(f".//{q('PodnikatelDetail')}")
+        if detail is None:
+            return None
+        # The XSD explicitly distinguishes natural persons by this element.
+        natural = detail.find(q("PodnikatelOsoba"))
+        if natural is None:
+            return {"subject_type": "company", "rzp_id": rzp_id}
+        identity = detail.find(q("IdentifikacniCislo"))
+        ico = None
+        if identity is not None:
+            for node in identity.findall(f".//{q('Hodnota')}"):
+                value = _text(node)
+                if value and value.isdigit() and len(value) == 8:
+                    ico = value
+                    break
+        name_parts = []
+        for element_name in ("Jmeno", "Prijmeni"):
+            node = natural.find(f".//{q(element_name)}")
+            value = _text(node)
+            if value:
+                name_parts.append(value)
+        trade_names = []
+        trade_list = detail.find(q("SeznamZivnosti"))
+        if trade_list is not None:
+            for trade in trade_list.findall(q("Zivnost")):
+                subject = trade.find(q("Predmet"))
+                value = _text(subject.find(q("Hodnota"))) if subject is not None else None
+                if value:
+                    trade_names.append({
+                        "name": value,
+                        "code": subject.attrib.get("Popis") if subject is not None else None,
+                        "validity": trade.find(q("PlatnostOpravneni")) is not None,
+                        "suspended": trade.find(q("Pozastaveni")) is not None,
+                        "terminated": trade.find(q("Zanik")) is not None,
+                    })
+        target = "projektová činnost ve výstavbě"
+        matched = [item for item in trade_names if item["name"].casefold() == target]
+        return {
+            "subject_type": "individual",
+            "ico": ico,
+            "rzp_id": rzp_id,
+            "full_name": " ".join(name_parts) or None,
+            "trades": trade_names,
+            "target_activity_found": bool(matched),
+            "target_activity_status": matched,
+        }
+
     def search_individuals(self, *, limit: int) -> Iterator[Entrepreneur]:
         errors = self.readiness_errors()
         if errors:
             raise RzpNotConfigured("; ".join(errors))
         raise RzpNotConfigured(
-            "Use search_municipality() with an official municipality list. Nationwide "
-            "enumeration/paging has not been validated; no completeness claim is allowed."
+            "Nationwide collection requires the municipality runner and a validated "
+            "municipality dataset. Use search_municipality() and detail() for now."
         )
         yield  # pragma: no cover
 

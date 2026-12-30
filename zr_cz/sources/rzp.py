@@ -2,6 +2,7 @@ import logging
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
+from datetime import date
 from urllib.parse import urlparse
 
 import httpx
@@ -14,9 +15,10 @@ NS = "urn:cz:isvs:rzp:schemas:VerejnaCast:v1"
 ET.register_namespace("", NS)
 DEFAULT_ENDPOINT = "https://rzp.gov.cz/rzp/api3-c/srv/vw/v31/vwinterface/xml"
 DEFAULT_CATALOGUE = "https://rzp.gov.cz/rzp/api-ext/srv/ciselniky/v1/publikace/std/ziv.xml"
+ACTIVITY_LABEL = "Projektová činnost ve výstavbě"
 
 
-class RzpNotConfigured(RuntimeError):
+class RzpError(RuntimeError):
     pass
 
 
@@ -31,26 +33,120 @@ def _text(node: ET.Element | None) -> str | None:
     return value or None
 
 
+def _first_text(parent: ET.Element, path: str) -> str | None:
+    return _text(parent.find(path))
+
+
 def parse_catalogue(xml_text: str, activity_label: str) -> list[tuple[str, str]]:
-    """Return exact code/label matches from the official RŽP activity catalogue."""
+    """Find exact activity label in the official RŽP catalogue.
+
+    The catalogue structure may change; accept the code from either an
+    attribute or a child element and never guess a code when none is present.
+    """
     root = ET.fromstring(xml_text)
     target = " ".join(activity_label.casefold().split())
     matches: list[tuple[str, str]] = []
     for node in root.iter():
         label = " ".join((node.text or "").casefold().split())
-        if label == target:
-            code = node.attrib.get("Kod") or node.attrib.get("kod") or node.attrib.get("ID")
-            if code:
-                matches.append((code, (node.text or "").strip()))
-    return matches
+        if label != target:
+            continue
+        code = node.attrib.get("Kod") or node.attrib.get("kod") or node.attrib.get("ID")
+        if not code:
+            for child in list(node):
+                if child.tag.rsplit("}", 1)[-1].casefold() in {"kod", "id", "zivnostkod"}:
+                    code = _text(child)
+                    break
+        if code:
+            matches.append((code, (node.text or "").strip()))
+    return sorted(set(matches))
+
+
+def parse_detail(root: ET.Element, rzp_id: str, activity_label: str = ACTIVITY_LABEL) -> dict[str, object] | None:
+    """Parse the documented XML 3.1 detail response."""
+    detail = root.find(f".//{q('PodnikatelVypis')}/{q('PodnikatelDetail')}")
+    if detail is None:
+        return None
+
+    natural = detail.find(q("PodnikatelOsoba"))
+    if natural is None:
+        return {"subject_type": "company", "rzp_id": rzp_id}
+
+    person_detail = natural.find(f".//{q('ZucastnenaOsobaDetail')}")
+    first_name = _first_text(person_detail, f"{q('Jmeno')}/{q('Hodnota')}") if person_detail is not None else None
+    last_name = _first_text(person_detail, f"{q('Prijmeni')}/{q('Hodnota')}") if person_detail is not None else None
+    title_before = _first_text(person_detail, f"{q('TitulPredJmenem')}/{q('Hodnota')}") if person_detail is not None else None
+    title_after = _first_text(person_detail, f"{q('TitulZaJmenem')}/{q('Hodnota')}") if person_detail is not None else None
+
+    ico = None
+    ico_node = detail.find(q("IdentifikacniCislo"))
+    if ico_node is not None:
+        for value_node in ico_node.findall(f".//{q('Hodnota')}"):
+            value = _text(value_node)
+            if value and value.isdigit() and len(value) == 8:
+                ico = value
+                break
+
+    address_lines: list[str] = []
+    address_node = detail.find(q("AdresaPodnikani"))
+    if address_node is not None:
+        for node in address_node.findall(f".//{q('TextAdresy')}"):
+            value = _text(node)
+            if value:
+                address_lines.append(value)
+
+    trades: list[dict[str, object]] = []
+    trade_list = detail.find(q("SeznamZivnosti"))
+    target = " ".join(activity_label.casefold().split())
+    if trade_list is not None:
+        for trade in trade_list.findall(q("Zivnost")):
+            subject = trade.find(q("Predmet"))
+            value = _first_text(subject, q("Hodnota")) if subject is not None else None
+            if not value:
+                continue
+            normalized = " ".join(value.casefold().split())
+            validity_node = trade.find(q("PlatnostOpravneni"))
+            suspended = trade.find(q("Pozastaveni"))
+            active_suspension = suspended is not None and suspended.find(q("PozastaveniAktivni")) is not None
+            terminated = trade.find(q("Zanik"))
+            trade_active = validity_node is not None and not active_suspension and terminated is None
+            valid_until = None
+            if validity_node is not None:
+                valid_until = _first_text(validity_node, f"{q('Hodnota')}/{q('Platnost')}/{q('DatumPlatnostiDo')}")
+            trades.append({
+                "name": value,
+                "matched": normalized == target,
+                "active": bool(trade_active),
+                "suspended": bool(active_suspension),
+                "terminated": terminated is not None,
+                "validity_text": _first_text(validity_node, q("Hodnota")) if validity_node is not None else None,
+                "valid_until": valid_until,
+            })
+
+    matched = [item for item in trades if item["matched"]]
+    active = any(bool(item["active"]) for item in matched)
+    full_name = " ".join(part for part in (title_before, first_name, last_name, title_after) if part)
+    return {
+        "subject_type": "individual",
+        "ico": ico,
+        "rzp_id": rzp_id,
+        "first_name": first_name,
+        "last_name": last_name,
+        "full_name": full_name or None,
+        "address": address_lines[-1] if address_lines else None,
+        "trades": trades,
+        "target_activity_found": bool(matched),
+        "target_activity_active": active,
+        "target_activity_status": matched,
+    }
 
 
 class RzpAdapter:
-    """RŽP XML 3.1 adapter.
+    """Client for the official RŽP XML 3.1 public interface.
 
-    Official interface: HTTP POST text/xml. Search by trade requires a trade
-    code and a municipality (Adresa/Obec). This adapter uses one municipality
-    per request. It does not silently assume that a search has no result cap.
+    The documented service accepts XML POST requests. Searches by trade
+    require a trade code and municipality. Each result is checked through its
+    detail endpoint before being classified as an individual with an active
+    authorization.
     """
 
     def __init__(self, settings: Settings):
@@ -76,8 +172,6 @@ class RzpAdapter:
             errors.append("RZP_SCHEMA_VERIFIED must be true after validation against official XML 3.1")
         if s.rzp_requests_per_minute < 1:
             errors.append("RZP_REQUESTS_PER_MINUTE must be positive")
-        if s.rzp_max_pages_per_query < 1 or s.rzp_max_results_per_query < 1:
-            errors.append("RŽP query limits must be positive")
         parsed = urlparse(self.endpoint)
         if parsed.scheme != "https" or not parsed.netloc:
             errors.append("RŽP endpoint must be HTTPS")
@@ -100,15 +194,16 @@ class RzpAdapter:
         try:
             root = ET.fromstring(response.content)
         except ET.ParseError as exc:
-            raise RzpNotConfigured(f"RŽP returned invalid XML: {exc}") from exc
+            raise RzpError(f"RŽP returned invalid XML: {exc}") from exc
         error = root.find(f".//{q('Chyba')}")
         if error is not None:
-            code = _text(error.find(q("Kod"))) or "unknown"
-            message = _text(error.find(q("Popis"))) or "No description"
-            raise RzpNotConfigured(f"RŽP error {code}: {message}")
+            code = _text(error.find(q("KodChyby"))) or "unknown"
+            messages = [_text(n) for n in error.findall(q("PopisChyby"))]
+            message = "; ".join(m for m in messages if m) or "No description"
+            raise RzpError(f"RŽP error {code}: {message}")
         return root
 
-    def search_municipality(self, municipality: str, *, limit: int) -> list[Entrepreneur]:
+    def search_municipality(self, municipality: str, *, limit: int) -> list[dict[str, str]]:
         if not municipality.strip():
             raise ValueError("Municipality cannot be empty")
         if limit < 1:
@@ -119,45 +214,22 @@ class RzpAdapter:
         address = ET.SubElement(criteria, q("Adresa"))
         ET.SubElement(address, q("Obec")).text = municipality.strip()
         response = self._post_xml(ET.tostring(root, encoding="unicode", xml_declaration=True))
-        items = response.findall(f".//{q('PodnikatelSeznam')}")
-        result: list[Entrepreneur] = []
+        items = response.findall(q("PodnikatelSeznam"))
+        candidates: list[dict[str, str]] = []
         for item in items[:limit]:
-            type_node = item.find(q("TypPodnikatele"))
-            type_label = (type_node.attrib.get("Popis", "") if type_node is not None else "")
-            # Only individual-natural-person results are retained. RŽP schema
-            # detail uses presence of PodnikatelOsoba for a natural person;
-            # list-level type is retained as raw metadata for audit.
-            business_id = _text(item.find(q("PodnikatelID")))
-            ico_node = item.find(q("IdentifikacniCisloSeznam"))
-            ico = _text(ico_node)
-            if not ico or not ico.isdigit() or len(ico) != 8:
+            rzp_id = _first_text(item, q("PodnikatelID"))
+            ico = _first_text(item, q("IdentifikacniCisloSeznam"))
+            if not rzp_id or not ico or not ico.isdigit() or len(ico) != 8:
                 continue
-            name_node = item.find(q("ObchodniJmenoSeznam"))
-            display_name = _text(name_node)
-            address_node = item.find(q("AdresaPodnikaniSeznam"))
-            address_text = _text(address_node)
-            result.append(Entrepreneur(
-                ico=ico,
-                subject_type="candidate",
-                rzp_id=business_id,
-                business_name=display_name,
-                city=municipality,
-                activity_name="Projektová činnost ve výstavbě",
-                activity_code=self.settings.rzp_activity_code,
-                activity_active=True,
-                registration_status="listed_by_current_validity_query",
-                source="RŽP",
-                source_url=self.endpoint,
-                raw_metadata={
-                    "rzp_business_id": business_id,
-                    "rzp_subject_type_label": type_label,
-                    "rzp_address_label": address_node.attrib.get("Popis") if address_node is not None else None,
-                    "rzp_address_text": address_text,
-                    "municipality_query": municipality,
-                    "verification_note": "List-level record; inspect detail before asserting person type/authorization validity.",
-                },
-            ))
-        return result
+            candidates.append({
+                "rzp_id": rzp_id,
+                "ico": ico,
+                "business_name": _first_text(item, q("ObchodniJmenoSeznam")) or "",
+                "type_label": (item.find(q("TypPodnikatele")).attrib.get("Popis", "")
+                               if item.find(q("TypPodnikatele")) is not None else ""),
+                "address": _first_text(item, q("AdresaPodnikaniSeznam")) or "",
+            })
+        return candidates
 
     def detail(self, rzp_id: str) -> dict[str, object] | None:
         root = ET.Element(q("VerejnyWebDotaz"), {"version": "3.1"})
@@ -165,68 +237,43 @@ class RzpAdapter:
         ET.SubElement(root, q("Historie")).text = "0"
         ET.SubElement(root, q("DruhVypisu")).text = "xml"
         response = self._post_xml(ET.tostring(root, encoding="unicode", xml_declaration=True))
-        detail = response.find(f".//{q('PodnikatelDetail')}")
-        if detail is None:
+        return parse_detail(response, rzp_id)
+
+    def verify_candidate(self, candidate: dict[str, str], municipality: str) -> Entrepreneur | None:
+        detail = self.detail(candidate["rzp_id"])
+        if not detail or detail.get("subject_type") != "individual":
             return None
-        # The XSD explicitly distinguishes natural persons by this element.
-        natural = detail.find(q("PodnikatelOsoba"))
-        if natural is None:
-            return {"subject_type": "company", "rzp_id": rzp_id}
-        identity = detail.find(q("IdentifikacniCislo"))
-        ico = None
-        if identity is not None:
-            for node in identity.findall(f".//{q('Hodnota')}"):
-                value = _text(node)
-                if value and value.isdigit() and len(value) == 8:
-                    ico = value
-                    break
-        name_parts = []
-        for element_name in ("Jmeno", "Prijmeni"):
-            node = natural.find(f".//{q(element_name)}")
-            value = _text(node)
-            if value:
-                name_parts.append(value)
-        trade_names = []
-        trade_list = detail.find(q("SeznamZivnosti"))
-        if trade_list is not None:
-            for trade in trade_list.findall(q("Zivnost")):
-                subject = trade.find(q("Predmet"))
-                value = _text(subject.find(q("Hodnota"))) if subject is not None else None
-                if value:
-                    trade_names.append({
-                        "name": value,
-                        "code": subject.attrib.get("Popis") if subject is not None else None,
-                        "validity": trade.find(q("PlatnostOpravneni")) is not None,
-                        "suspended": trade.find(q("Pozastaveni")) is not None,
-                        "terminated": trade.find(q("Zanik")) is not None,
-                    })
-        target = "projektová činnost ve výstavbě"
-        matched = [item for item in trade_names if item["name"].casefold() == target]
-        return {
-            "subject_type": "individual",
-            "ico": ico,
-            "rzp_id": rzp_id,
-            "full_name": " ".join(name_parts) or None,
-            "trades": trade_names,
-            "target_activity_found": bool(matched),
-            "target_activity_status": matched,
-        }
+        if detail.get("ico") and detail["ico"] != candidate["ico"]:
+            log.warning("IČO mismatch for RŽP id %s; skipping", candidate["rzp_id"])
+            return None
+        if not detail.get("target_activity_active"):
+            return None
+        return Entrepreneur(
+            ico=candidate["ico"],
+            rzp_id=candidate["rzp_id"],
+            subject_type="individual",
+            first_name=detail.get("first_name"),
+            last_name=detail.get("last_name"),
+            business_name=candidate.get("business_name") or detail.get("full_name"),
+            city=municipality,
+            activity_name=ACTIVITY_LABEL,
+            activity_code=self.settings.rzp_activity_code,
+            activity_active=True,
+            registration_status="active",
+            source="RŽP",
+            source_url=self.endpoint,
+            last_checked=date.today().isoformat(),
+            raw_metadata={
+                "rzp_id": candidate["rzp_id"],
+                "rzp_address": detail.get("address") or candidate.get("address"),
+                "rzp_trades": detail.get("trades"),
+                "verified_detail": True,
+            },
+        )
 
     def search_individuals(self, *, limit: int) -> Iterator[Entrepreneur]:
         errors = self.readiness_errors()
         if errors:
-            raise RzpNotConfigured("; ".join(errors))
-        raise RzpNotConfigured(
-            "Nationwide collection requires the municipality runner and a validated "
-            "municipality dataset. Use search_municipality() and detail() for now."
-        )
+            raise RzpError("; ".join(errors))
+        raise RzpError("Use the municipality runner; nationwide coverage requires an official municipality dataset.")
         yield  # pragma: no cover
-
-    def probe(self) -> dict[str, object]:
-        errors = self.readiness_errors()
-        return {
-            "ready": not errors,
-            "errors": errors,
-            "endpoint": self.endpoint,
-            "note": "Probe does not call the external service.",
-        }

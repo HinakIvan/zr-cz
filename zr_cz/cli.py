@@ -1,4 +1,3 @@
-import csv
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,7 +15,7 @@ from zr_cz.services.municipalities import load_municipalities_csv, load_websites
 from zr_cz.services.contacts import PublicContactFinder
 from zr_cz.sources.ares import AresClient
 from zr_cz.sources.rzp import (
-    ACTIVITY_LABEL, DEFAULT_CATALOGUE, RzpAdapter, RzpError, parse_catalogue,
+    ACTIVITY_LABEL, DEFAULT_CATALOGUE, RzpAdapter, parse_catalogue,
 )
 
 app = typer.Typer(no_args_is_help=True, help="Czech OSVČ public-register research tool.")

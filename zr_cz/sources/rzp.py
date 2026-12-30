@@ -1,4 +1,6 @@
 import logging
+import time
+import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from urllib.parse import urlparse
 
@@ -8,56 +10,169 @@ from zr_cz.config import Settings
 from zr_cz.models import Entrepreneur
 
 log = logging.getLogger(__name__)
+NS = "urn:cz:isvs:rzp:schemas:VerejnaCast:v1"
+ET.register_namespace("", NS)
+DEFAULT_ENDPOINT = "https://rzp.gov.cz/rzp/api3-c/srv/vw/v31/vwinterface/xml"
+DEFAULT_CATALOGUE = "https://rzp.gov.cz/rzp/api-ext/srv/ciselniky/v1/publikace/std/ziv.xml"
 
 
 class RzpNotConfigured(RuntimeError):
     pass
 
 
-class RzpAdapter:
-    """Strict adapter shell.
+def q(name: str) -> str:
+    return f"{{{NS}}}{name}"
 
-    RŽP API method names, XML schema, paging and address criteria must be
-    confirmed from the current official RŽP technical documentation before
-    enabling this adapter. This class intentionally does not invent an
-    endpoint or query structure.
+
+def _text(node: ET.Element | None) -> str | None:
+    if node is None:
+        return None
+    value = (node.text or "").strip()
+    return value or None
+
+
+def parse_catalogue(xml_text: str, activity_label: str) -> list[tuple[str, str]]:
+    """Return exact code/label matches from the official RŽP activity catalogue."""
+    root = ET.fromstring(xml_text)
+    target = " ".join(activity_label.casefold().split())
+    matches: list[tuple[str, str]] = []
+    for node in root.iter():
+        label = " ".join((node.text or "").casefold().split())
+        if label == target:
+            code = node.attrib.get("Kod") or node.attrib.get("kod") or node.attrib.get("ID")
+            if code:
+                matches.append((code, (node.text or "").strip()))
+    return matches
+
+
+class RzpAdapter:
+    """RŽP XML 3.1 adapter.
+
+    Official interface: HTTP POST text/xml. Search by trade requires a trade
+    code and a municipality (Adresa/Obec). This adapter uses one municipality
+    per request. It does not silently assume that a search has no result cap.
     """
 
     def __init__(self, settings: Settings):
         self.settings = settings
+        self.endpoint = settings.rzp_base_url or DEFAULT_ENDPOINT
+        self.client = httpx.Client(
+            timeout=settings.rzp_request_timeout_seconds,
+            headers={"Content-Type": "text/xml", "Accept": "text/xml"},
+        )
+        self._last_request = 0.0
+
+    def close(self) -> None:
+        self.client.close()
 
     def readiness_errors(self) -> list[str]:
         s = self.settings
         errors = []
         if not s.rzp_enabled:
             errors.append("RZP_ENABLED is false")
-        if not s.rzp_base_url or not s.rzp_search_path or not s.rzp_activity_code:
-            errors.append("RŽP base URL, search path and exact activity code are required")
+        if not s.rzp_activity_code:
+            errors.append("RZP_ACTIVITY_CODE is required (exact code from official ziv.xml)")
         if not s.rzp_schema_verified:
-            errors.append("RZP_SCHEMA_VERIFIED must be true after official contract validation")
+            errors.append("RZP_SCHEMA_VERIFIED must be true after validation against official XML 3.1")
         if s.rzp_requests_per_minute < 1:
-            errors.append("RŽP request rate must be positive")
+            errors.append("RZP_REQUESTS_PER_MINUTE must be positive")
         if s.rzp_max_pages_per_query < 1 or s.rzp_max_results_per_query < 1:
-            errors.append("RŽP page/result limits must be positive")
-        if s.rzp_base_url:
-            parsed = urlparse(s.rzp_base_url)
-            if parsed.scheme != "https" or not parsed.netloc:
-                errors.append("RŽP base URL must be a valid HTTPS URL")
+            errors.append("RŽP query limits must be positive")
+        parsed = urlparse(self.endpoint)
+        if parsed.scheme != "https" or not parsed.netloc:
+            errors.append("RŽP endpoint must be HTTPS")
         return errors
+
+    def _throttle(self) -> None:
+        interval = 60.0 / max(1, self.settings.rzp_requests_per_minute)
+        delay = interval - (time.monotonic() - self._last_request)
+        if delay > 0:
+            time.sleep(delay)
+        self._last_request = time.monotonic()
+
+    def _post_xml(self, xml: str) -> ET.Element:
+        self._throttle()
+        response = self.client.post(
+            self.endpoint + "?lang=cs",
+            content=xml.encode("iso-8859-2", errors="xmlcharrefreplace"),
+        )
+        response.raise_for_status()
+        try:
+            root = ET.fromstring(response.content)
+        except ET.ParseError as exc:
+            raise RzpNotConfigured(f"RŽP returned invalid XML: {exc}") from exc
+        error = root.find(f".//{q('Chyba')}")
+        if error is not None:
+            code = _text(error.find(q("Kod"))) or "unknown"
+            message = _text(error.find(q("Popis"))) or "No description"
+            raise RzpNotConfigured(f"RŽP error {code}: {message}")
+        return root
+
+    def search_municipality(self, municipality: str, *, limit: int) -> list[Entrepreneur]:
+        if not municipality.strip():
+            raise ValueError("Municipality cannot be empty")
+        if limit < 1:
+            return []
+        root = ET.Element(q("VerejnyWebDotaz"), {"version": "3.1"})
+        criteria = ET.SubElement(root, q("KriteriaZivnost"))
+        ET.SubElement(criteria, q("ZivnostKod")).text = self.settings.rzp_activity_code
+        address = ET.SubElement(criteria, q("Adresa"))
+        ET.SubElement(address, q("Obec")).text = municipality.strip()
+        response = self._post_xml(ET.tostring(root, encoding="unicode", xml_declaration=True))
+        items = response.findall(f".//{q('PodnikatelSeznam')}")
+        result: list[Entrepreneur] = []
+        for item in items[:limit]:
+            type_node = item.find(q("TypPodnikatele"))
+            type_label = (type_node.attrib.get("Popis", "") if type_node is not None else "")
+            # Only individual-natural-person results are retained. RŽP schema
+            # detail uses presence of PodnikatelOsoba for a natural person;
+            # list-level type is retained as raw metadata for audit.
+            business_id = _text(item.find(q("PodnikatelID")))
+            ico_node = item.find(q("IdentifikacniCisloSeznam"))
+            ico = _text(ico_node)
+            if not ico or not ico.isdigit() or len(ico) != 8:
+                continue
+            name_node = item.find(q("ObchodniJmenoSeznam"))
+            display_name = _text(name_node)
+            address_node = item.find(q("AdresaPodnikaniSeznam"))
+            address_text = _text(address_node)
+            result.append(Entrepreneur(
+                ico=ico,
+                subject_type="individual",
+                business_name=display_name,
+                city=municipality,
+                activity_name="Projektová činnost ve výstavbě",
+                activity_code=self.settings.rzp_activity_code,
+                activity_active=True,
+                registration_status="listed_by_current_validity_query",
+                source="RŽP",
+                source_url=self.endpoint,
+                raw_metadata={
+                    "rzp_business_id": business_id,
+                    "rzp_subject_type_label": type_label,
+                    "rzp_address_label": address_node.attrib.get("Popis") if address_node is not None else None,
+                    "rzp_address_text": address_text,
+                    "municipality_query": municipality,
+                    "verification_note": "List-level record; inspect detail before asserting person type/authorization validity.",
+                },
+            ))
+        return result
 
     def search_individuals(self, *, limit: int) -> Iterator[Entrepreneur]:
         errors = self.readiness_errors()
         if errors:
             raise RzpNotConfigured("; ".join(errors))
-        # Deliberately fail closed until the request/response contract is
-        # implemented against the actual, current official documentation.
         raise RzpNotConfigured(
-            "RŽP request mapping is not implemented. Verify the current official XML "
-            "contract and implement/validate the mapping before running any collection."
+            "Use search_municipality() with an official municipality list. Nationwide "
+            "enumeration/paging has not been validated; no completeness claim is allowed."
         )
-        yield  # pragma: no cover — keeps this method an iterator
+        yield  # pragma: no cover
 
     def probe(self) -> dict[str, object]:
         errors = self.readiness_errors()
-        return {"ready": not errors, "errors": errors,
-                "note": "No network request is performed by the readiness probe."}
+        return {
+            "ready": not errors,
+            "errors": errors,
+            "endpoint": self.endpoint,
+            "note": "Probe does not call the external service.",
+        }

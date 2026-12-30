@@ -119,6 +119,8 @@ class Database:
             normalized = value.casefold()
         elif contact.contact_type == "phone":
             normalized = "".join(char for char in value if char.isdigit())
+            if len(normalized) == 12 and normalized.startswith("420"):
+                normalized = normalized[3:]
         else:
             normalized = value.casefold().rstrip("/")
         now = contact.retrieved_at or datetime.now(UTC).isoformat()

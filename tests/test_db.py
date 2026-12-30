@@ -29,3 +29,26 @@ def test_only_individuals_exported(tmp_path):
     assert db.count_entrepreneurs() == 1
     assert len(db.export_rows()) == 1
     db.close()
+
+
+def test_migrates_database_without_rzp_id(tmp_path):
+    import sqlite3
+    from zr_cz.db import Database
+
+    path = tmp_path / "legacy.sqlite"
+    connection = sqlite3.connect(path)
+    connection.execute("""CREATE TABLE entrepreneurs (
+        ico TEXT PRIMARY KEY, subject_type TEXT NOT NULL DEFAULT 'individual',
+        first_name TEXT, last_name TEXT, business_name TEXT,
+        street TEXT, house_number TEXT, city TEXT, postal_code TEXT, region TEXT,
+        activity_name TEXT NOT NULL, activity_code TEXT, activity_active INTEGER,
+        registration_status TEXT, source TEXT NOT NULL, source_url TEXT,
+        last_checked TEXT, raw_metadata TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )""")
+    connection.commit()
+    connection.close()
+
+    db = Database(path)
+    columns = {row["name"] for row in db.conn.execute("PRAGMA table_info(entrepreneurs)")}
+    assert "rzp_id" in columns
+    db.close()

@@ -51,7 +51,11 @@ def parse_catalogue(xml_text: str, activity_label: str) -> list[tuple[str, str]]
     target = " ".join(activity_label.casefold().split())
     matches: list[tuple[str, str]] = []
     for node in root.iter():
-        label = " ".join((node.text or "").casefold().split())
+        raw_label = (
+            node.attrib.get("Popis") or node.attrib.get("Nazev")
+            or node.attrib.get("name") or node.text or ""
+        )
+        label = " ".join(raw_label.casefold().split())
         if label != target:
             continue
         code = node.attrib.get("Kod") or node.attrib.get("kod") or node.attrib.get("ID")
@@ -61,7 +65,7 @@ def parse_catalogue(xml_text: str, activity_label: str) -> list[tuple[str, str]]
                     code = _text(child)
                     break
         if code:
-            matches.append((code, (node.text or "").strip()))
+            matches.append((code, raw_label.strip()))
     return sorted(set(matches))
 
 
@@ -242,7 +246,7 @@ class RzpAdapter:
         ET.SubElement(root, q("PodnikatelID")).text = rzp_id
         ET.SubElement(root, q("Historie")).text = "0"
         ET.SubElement(root, q("DruhVypisu")).text = "xml"
-        response = self._post_xml(ET.tostring(root, encoding="unicode", xml_declaration=True))
+        response = self._post_xml(_xml_bytes(root))
         return parse_detail(response, rzp_id)
 
     def verify_candidate(self, candidate: dict[str, str], municipality: str) -> Entrepreneur | None:

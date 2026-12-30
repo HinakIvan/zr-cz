@@ -10,6 +10,7 @@ SCHEMA = """
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS entrepreneurs (
     ico TEXT PRIMARY KEY,
+    rzp_id TEXT,
     subject_type TEXT NOT NULL DEFAULT 'individual',
     first_name TEXT, last_name TEXT, business_name TEXT,
     street TEXT, house_number TEXT, city TEXT, postal_code TEXT, region TEXT,
@@ -71,7 +72,7 @@ class Database:
     def upsert_entrepreneur(self, person: Entrepreneur) -> None:
         now = datetime.now(timezone.utc).isoformat()
         values = (
-            person.ico, person.subject_type, person.first_name, person.last_name,
+            person.ico, person.rzp_id, person.subject_type, person.first_name, person.last_name,
             person.business_name, person.street, person.house_number, person.city,
             person.postal_code, person.region, person.activity_name, person.activity_code,
             None if person.activity_active is None else int(person.activity_active),
@@ -80,11 +81,12 @@ class Database:
         )
         self.conn.execute(
             """INSERT INTO entrepreneurs (
-                ico,subject_type,first_name,last_name,business_name,street,house_number,
+                ico,rzp_id,subject_type,first_name,last_name,business_name,street,house_number,
                 city,postal_code,region,activity_name,activity_code,activity_active,
                 registration_status,source,source_url,last_checked,raw_metadata,created_at,updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(ico) DO UPDATE SET
+                rzp_id=COALESCE(excluded.rzp_id, entrepreneurs.rzp_id),
                 subject_type=excluded.subject_type,
                 first_name=COALESCE(excluded.first_name, entrepreneurs.first_name),
                 last_name=COALESCE(excluded.last_name, entrepreneurs.last_name),

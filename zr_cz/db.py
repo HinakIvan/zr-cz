@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -70,7 +70,7 @@ class Database:
         self.conn.close()
 
     def upsert_entrepreneur(self, person: Entrepreneur) -> None:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         values = (
             person.ico, person.rzp_id, person.subject_type, person.first_name, person.last_name,
             person.business_name, person.street, person.house_number, person.city,
@@ -110,7 +110,7 @@ class Database:
 
     def add_contact(self, contact: Contact) -> None:
         normalized = contact.value.strip().lower() if contact.contact_type == "email" else contact.value.strip()
-        now = contact.retrieved_at or datetime.now(timezone.utc).isoformat()
+        now = contact.retrieved_at or datetime.now(UTC).isoformat()
         self.conn.execute(
             """INSERT OR IGNORE INTO contacts
                (ico,contact_type,value,normalized_value,source_url,confidence,retrieved_at)
@@ -124,7 +124,7 @@ class Database:
                       outcome: str, note: str | None = None) -> None:
         self.conn.execute(
             "INSERT INTO source_records(ico,source,source_url,retrieved_at,outcome,note) VALUES(?,?,?,?,?,?)",
-            (ico, source, url, datetime.now(timezone.utc).isoformat(), outcome, note),
+            (ico, source, url, datetime.now(UTC).isoformat(), outcome, note),
         )
         self.conn.commit()
 
@@ -132,7 +132,7 @@ class Database:
         self.conn.execute(
             """INSERT INTO checkpoints(key,value,updated_at) VALUES(?,?,?)
                ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at""",
-            (key, value, datetime.now(timezone.utc).isoformat()),
+            (key, value, datetime.now(UTC).isoformat()),
         )
         self.conn.commit()
 
@@ -174,7 +174,7 @@ class Database:
                (ico,activity_name,activity_code,active,source_url,retrieved_at)
                VALUES (?,?,?,?,?,?)""",
             (ico, activity_name, activity_code, int(active), source_url,
-             datetime.now(timezone.utc).isoformat()),
+             datetime.now(UTC).isoformat()),
         )
         self.conn.commit()
 

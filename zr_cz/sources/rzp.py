@@ -26,7 +26,7 @@ def q(name: str) -> str:
     return f"{{{NS}}}{name}"
 
 
-def _text(node: ET.Element | None) -> str | None:
+def _xml_bytes(root: ET.Element) -> bytes:\n    return ET.tostring(root, encoding="iso-8859-2", xml_declaration=True)\n\n\ndef _text(node: ET.Element | None) -> str | None:
     if node is None:
         return None
     value = (node.text or "").strip()
@@ -184,11 +184,11 @@ class RzpAdapter:
             time.sleep(delay)
         self._last_request = time.monotonic()
 
-    def _post_xml(self, xml: str) -> ET.Element:
+    def _post_xml(self, xml: bytes) -> ET.Element:
         self._throttle()
         response = self.client.post(
             self.endpoint + "?lang=cs",
-            content=xml.encode("iso-8859-2", errors="xmlcharrefreplace"),
+            content=xml,
         )
         response.raise_for_status()
         try:
@@ -213,7 +213,7 @@ class RzpAdapter:
         ET.SubElement(criteria, q("ZivnostKod")).text = self.settings.rzp_activity_code
         address = ET.SubElement(criteria, q("Adresa"))
         ET.SubElement(address, q("Obec")).text = municipality.strip()
-        response = self._post_xml(ET.tostring(root, encoding="unicode", xml_declaration=True))
+        response = self._post_xml(_xml_bytes(root))
         items = response.findall(q("PodnikatelSeznam"))
         candidates: list[dict[str, str]] = []
         for item in items[:limit]:

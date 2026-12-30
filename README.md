@@ -46,8 +46,13 @@ python -m zr_cz doctor
 # Inspect the official activity-code catalogue (when configured)
 python -m zr_cz catalogue
 
-# Safe smoke test. Does not crawl the country or discover contacts.
-python -m zr_cz run --mode test --limit 5
+# Read the exact activity code from the official catalogue
+python -m zr_cz catalogue
+
+# Check the official XML API readiness without launching a nationwide scan
+python -m zr_cz doctor
+
+# Safe smoke test is gated until municipalities + detail checks are wired
 
 # Full run is intentionally gated until RŽP API configuration is verified.
 python -m zr_cz run --mode full

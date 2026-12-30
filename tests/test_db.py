@@ -1,3 +1,5 @@
+import sqlite3
+
 from zr_cz.db import Database
 from zr_cz.models import Contact, Entrepreneur
 
@@ -32,9 +34,6 @@ def test_only_individuals_exported(tmp_path):
 
 
 def test_migrates_database_without_rzp_id(tmp_path):
-    import sqlite3
-    from zr_cz.db import Database
-
     path = tmp_path / "legacy.sqlite"
     connection = sqlite3.connect(path)
     connection.execute("""CREATE TABLE entrepreneurs (

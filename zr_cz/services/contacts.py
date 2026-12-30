@@ -1,7 +1,7 @@
 import logging
 import re
 import time
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -79,39 +79,57 @@ class PublicContactFinder:
         return response.text
 
     def collect(self, ico: str, website: str) -> int:
-        html = self.fetch(website)
-        if not html:
+        root_html = self.fetch(website)
+        if not root_html:
             return 0
-        soup = BeautifulSoup(html, "html.parser")
-        text = soup.get_text(" ", strip=True)
-        found: set[tuple[str, str]] = set()
-        for anchor in soup.select("a[href]"):
+        root = BeautifulSoup(root_html, "html.parser")
+        base_host = urlparse(website).netloc.casefold()
+        pages = [website]
+        keywords = ("kontakt", "contact", "impressum", "about", "spojeni")
+        for anchor in root.select("a[href]"):
             href = anchor.get("href", "").strip()
-            lower = href.lower()
-            if lower.startswith("mailto:"):
-                value = href[7:].split("?", 1)[0].strip()
-                if "@" in value:
-                    found.add(("email", value))
-            elif lower.startswith("tel:"):
-                value = href[4:].strip()
-                if value:
-                    found.add(("phone", value))
-        for value in EMAIL_RE.findall(text):
-            found.add(("email", value.rstrip(".,;:")))
-        for value in PHONE_RE.findall(text):
-            compact = "".join(ch for ch in value if ch.isdigit())
-            if len(compact) in (9, 12):
-                found.add(("phone", value.strip()))
+            label = (anchor.get_text(" ", strip=True) + " " + href).casefold()
+            if not any(word in label for word in keywords):
+                continue
+            candidate = urljoin(website, href)
+            parsed = urlparse(candidate)
+            if parsed.scheme == "https" and parsed.netloc.casefold() == base_host and candidate not in pages:
+                pages.append(candidate)
+            if len(pages) >= max(1, self.settings.contacts_max_pages_per_subject):
+                break
 
-        count = 0
-        for kind, value in found:
+        found: set[tuple[str, str, str]] = set()
+        for page_url in pages:
+            html = root_html if page_url == website else self.fetch(page_url)
+            if not html:
+                continue
+            soup = BeautifulSoup(html, "html.parser")
+            text = soup.get_text(" ", strip=True)
+            for anchor in soup.select("a[href]"):
+                href = anchor.get("href", "").strip()
+                lower = href.lower()
+                if lower.startswith("mailto:"):
+                    value = href[7:].split("?", 1)[0].strip()
+                    if "@" in value:
+                        found.add(("email", value, page_url))
+                elif lower.startswith("tel:"):
+                    value = href[4:].strip()
+                    if value:
+                        found.add(("phone", value, page_url))
+            for value in EMAIL_RE.findall(text):
+                found.add(("email", value.rstrip(".,;:"), page_url))
+            for value in PHONE_RE.findall(text):
+                compact = "".join(ch for ch in value if ch.isdigit())
+                if len(compact) in (9, 12):
+                    found.add(("phone", value.strip(), page_url))
+
+        for kind, value, source_url in found:
             self.db.add_contact(Contact(
                 ico=ico, contact_type=kind, value=value,
-                source_url=website, confidence=0.8,
+                source_url=source_url, confidence=0.8,
             ))
-            count += 1
         self.db.add_contact(Contact(
             ico=ico, contact_type="website", value=website,
             source_url=website, confidence=1.0,
         ))
-        return count
+        return len(found)

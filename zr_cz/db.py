@@ -151,6 +151,12 @@ class Database:
         """
         return [dict(row) for row in self.conn.execute(query).fetchall()]
 
+    def get_candidates(self, limit: int = 100) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.conn.execute(
+            "SELECT * FROM entrepreneurs WHERE subject_type='candidate' AND rzp_id IS NOT NULL "
+            "ORDER BY updated_at DESC LIMIT ?", (limit,)
+        ).fetchall()]
+
     def count_entrepreneurs(self) -> int:
         return int(self.conn.execute(
             "SELECT COUNT(*) FROM entrepreneurs WHERE subject_type='individual'"

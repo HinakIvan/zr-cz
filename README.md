@@ -57,7 +57,7 @@ Test mode searches only the one named municipality and stops after 5 verified in
 
 ## Full run
 
-Prepare a CSV file from an official municipality dataset. It must contain a header named `name`, for example:
+Download the official RÚIAN municipality code list `UI_OBEC` from the [ČÚZK RÚIAN code lists](https://www.cuzk.gov.cz/ruian/Poskytovani-udaju-ISUI-RUIAN-VDP/Ciselniky-ISUI/Nizsi-uzemni-prvky-a-uzemne-evidencni-jednotky.aspx), extract the CSV from ZIP, and pass it to the program. The loader accepts the official `NAZEV` column or a simplified `name` column. A simplified CSV looks like:
 
 ```csv
 name
@@ -96,6 +96,8 @@ ico,website
 Run:
 
 ```bash
+cp data/websites.example.csv data/websites.csv
+# Edit the file and add one reviewed IČO + HTTPS website per row.
 python -m zr_cz contacts --website-csv data/websites.csv --limit 100
 ```
 

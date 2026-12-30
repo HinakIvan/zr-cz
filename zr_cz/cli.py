@@ -162,7 +162,7 @@ def run(
         status = "completed_with_possible_caps" if incomplete else "completed"
         db.conn.execute(
             "UPDATE jobs SET status=?,finished_at=?,note=? WHERE id=?",
-            (status, datetime.now(timezone.utc).isoformat(),
+            (status, datetime.now(UTC).isoformat(),
              f"Candidates checked={examined}; saved={saved}; capped municipalities={len(incomplete)}",
              job_id),
         )
@@ -178,7 +178,7 @@ def run(
         if job_id is not None:
             db.conn.execute(
                 "UPDATE jobs SET status='failed',finished_at=? WHERE id=?",
-                (datetime.now(timezone.utc).isoformat(), job_id),
+                (datetime.now(UTC).isoformat(), job_id),
             )
             db.conn.commit()
         raise

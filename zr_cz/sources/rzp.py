@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
@@ -16,6 +17,9 @@ ET.register_namespace("", NS)
 DEFAULT_ENDPOINT = "https://rzp.gov.cz/rzp/api3-c/srv/vw/v31/vwinterface/xml"
 DEFAULT_CATALOGUE = "https://rzp.gov.cz/rzp/api-ext/srv/ciselniky/v1/publikace/std/ziv.xml"
 ACTIVITY_LABEL = "Projektová činnost ve výstavbě"
+EMAIL_RE = re.compile(r"(?i)(?<![A-Za-z0-9_.+-])[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:[.][A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+")
+PHONE_RE = re.compile(r"(?<![A-Za-z0-9])(?:[+]420[ ]?)?(?:[0-9][ .-]?){9}(?![A-Za-z0-9])")
+WEBSITE_RE = re.compile(r"(?i)(?:https?://|www\\.)[A-Z0-9][A-Z0-9.-]+\\.[A-Z]{2,}(?:/[^\\s<>]*)?")
 
 
 class RzpError(RuntimeError):
@@ -102,6 +106,23 @@ def parse_detail(root: ET.Element, rzp_id: str, activity_label: str = ACTIVITY_L
             if value:
                 address_lines.append(value)
 
+    contact_texts = []
+    for info in detail.findall(q("DoplnkoveInformace")):
+        for tag in ("DetailDoplnkoveInformace", "TextDoplnkoveInformace"):
+            contact_texts.extend(
+                value for value in (_text(node) for node in info.findall(q(tag))) if value
+            )
+    contact_blob = " ".join(contact_texts)
+    contacts: set[tuple[str, str]] = set()
+    for value in EMAIL_RE.findall(contact_blob):
+        contacts.add(("email", value.rstrip(".,;:")))
+    for value in PHONE_RE.findall(contact_blob):
+        digits = "".join(char for char in value if char.isdigit())
+        if len(digits) in (9, 12):
+            contacts.add(("phone", value.strip()))
+    for value in WEBSITE_RE.findall(contact_blob):
+        contacts.add(("website", value.rstrip(".,;:)")))
+
     trades: list[dict[str, object]] = []
     trade_list = detail.find(q("SeznamZivnosti"))
     target = " ".join(activity_label.casefold().split())
@@ -117,8 +138,15 @@ def parse_detail(root: ET.Element, rzp_id: str, activity_label: str = ACTIVITY_L
             active_suspension = any(
                 item.find(q("PozastaveniAktivni")) is not None for item in suspensions
             )
+            interruptions = trade.findall(q("Preruseni"))
+            active_interruption = any(
+                item.find(q("PreruseniAktivni")) is not None for item in interruptions
+            )
             terminated = trade.find(q("Zanik"))
-            trade_active = validity_node is not None and not active_suspension and terminated is None
+            trade_active = (
+                validity_node is not None and not active_suspension
+                and not active_interruption and terminated is None
+            )
             valid_until = None
             if validity_node is not None:
                 valid_until = _first_text(validity_node, f"{q('Hodnota')}/{q('Platnost')}/{q('DatumPlatnostiDo')}")
@@ -127,6 +155,7 @@ def parse_detail(root: ET.Element, rzp_id: str, activity_label: str = ACTIVITY_L
                 "matched": normalized == target,
                 "active": bool(trade_active),
                 "suspended": bool(active_suspension),
+                "interrupted": bool(active_interruption),
                 "terminated": terminated is not None,
                 "validity_text": _first_text(validity_node, q("Hodnota")) if validity_node is not None else None,
                 "valid_until": valid_until,
@@ -147,6 +176,7 @@ def parse_detail(root: ET.Element, rzp_id: str, activity_label: str = ACTIVITY_L
         "target_activity_found": bool(matched),
         "target_activity_active": active,
         "target_activity_status": matched,
+        "contacts": [{"type": kind, "value": value} for kind, value in sorted(contacts)],
     }
 
 
@@ -277,6 +307,7 @@ class RzpAdapter:
                 "rzp_id": candidate["rzp_id"],
                 "rzp_address": detail.get("address") or candidate.get("address"),
                 "rzp_trades": detail.get("trades"),
+                "rzp_contacts": detail.get("contacts", []),
                 "verified_detail": True,
             },
         )

@@ -12,7 +12,7 @@ from rich.table import Table
 from zr_cz.config import Settings
 from zr_cz.db import Database
 from zr_cz.logging_config import configure_logging
-from zr_cz.models import Entrepreneur
+from zr_cz.models import Contact, Entrepreneur
 from zr_cz.services.contacts import PublicContactFinder
 from zr_cz.services.export import export_csv, export_xlsx
 from zr_cz.services.municipalities import load_municipalities_csv, load_websites_csv
@@ -149,6 +149,14 @@ def run(
                                          "not_matching_active_individual")
                         continue
                     db.upsert_entrepreneur(person)
+                    for item in (person.raw_metadata or {}).get("rzp_contacts", []):
+                        db.add_contact(Contact(
+                            ico=person.ico,
+                            contact_type=item["type"],
+                            value=item["value"],
+                            source_url=adapter.endpoint,
+                            confidence=0.9,
+                        ))
                     db.save_authorization(
                         person.ico, ACTIVITY_LABEL, settings.rzp_activity_code, True, adapter.endpoint
                     )

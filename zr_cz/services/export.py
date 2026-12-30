@@ -1,6 +1,5 @@
 import csv
 from pathlib import Path
-from typing import Any
 
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill

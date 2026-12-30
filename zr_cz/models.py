@@ -9,6 +9,7 @@ class Entrepreneur:
     first_name: str | None = None
     last_name: str | None = None
     business_name: str | None = None
+    rzp_id: str | None = None
     street: str | None = None
     house_number: str | None = None
     city: str | None = None

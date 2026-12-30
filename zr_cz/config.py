@@ -18,7 +18,7 @@ class Settings(BaseSettings):
 
     rzp_enabled: bool = False
     rzp_base_url: str = ""
-    rzp_activity_code: str = ""
+    rzp_activity_code: str = "V21301"
     rzp_request_timeout_seconds: int = 30
     rzp_requests_per_minute: int = 20
     rzp_max_pages_per_query: int = 10

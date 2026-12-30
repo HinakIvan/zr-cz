@@ -132,8 +132,18 @@ def export(format: str = typer.Option("xlsx", help="xlsx or csv")) -> None:
 
 @app.command()
 def catalogue() -> None:
-    """Show required inputs for a supported official activity catalogue integration."""
+    """Download the official RŽP catalogue and locate exact activity labels."""
     settings = Settings()
-    console.print("Required: official catalogue URL, exact activity label/code, retrieval date and licence.")
-    console.print(f"Configured activity code: {settings.rzp_activity_code or '(not configured)'}")
-    console.print("No catalogue URL is guessed or downloaded by this command.")
+    from zr_cz.sources.rzp import DEFAULT_CATALOGUE, parse_catalogue
+    import httpx
+    response = httpx.get(DEFAULT_CATALOGUE, timeout=30)
+    response.raise_for_status()
+    matches = parse_catalogue(response.text, "Projektová činnost ve výstavbě")
+    console.print(f"Catalogue URL: {DEFAULT_CATALOGUE}")
+    if not matches:
+        console.print("[yellow]Exact activity label not found. Inspect official catalogue format manually.[/yellow]")
+        console.print("No activity code has been guessed.")
+        raise typer.Exit(1)
+    for code, label in matches:
+        console.print(f"Found: {label} | code={code}")
+    console.print("Copy the verified code into RZP_ACTIVITY_CODE in .env.")

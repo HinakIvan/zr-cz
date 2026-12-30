@@ -39,7 +39,7 @@ def doctor() -> None:
     for error in adapter.readiness_errors():
         table.add_row("RŽP", error)
     console.print(table)
-    console.print("RŽP adapter is a guarded placeholder until its official API contract is validated.")
+    console.print("Official RŽP XML 3.1 endpoint configured. Nationwide run still requires a municipality dataset and a completeness test.")
 
 
 @app.command("init-db")

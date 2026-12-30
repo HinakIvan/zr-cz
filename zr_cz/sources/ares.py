@@ -9,7 +9,7 @@ from zr_cz.config import Settings
 from zr_cz.models import Entrepreneur
 
 log = logging.getLogger(__name__)
-ICO_RE = re.compile(r"^\\d{8}$")
+ICO_RE = re.compile("^[0-9]{8}$")
 
 
 class AresClient:

@@ -14,12 +14,16 @@ def load_municipalities_csv(path: Path) -> list[str]:
         except csv.Error:
             dialect = csv.excel
         reader = csv.DictReader(file, dialect=dialect)
-        if not reader.fieldnames or "name" not in reader.fieldnames:
-            raise ValueError("Municipality CSV must contain a 'name' column")
+        if not reader.fieldnames:
+            raise ValueError("Municipality CSV has no header")
+        columns = {field.strip().casefold(): field for field in reader.fieldnames if field}
+        name_column = columns.get("name") or columns.get("nazev") or columns.get("nazev_obce")
+        if not name_column:
+            raise ValueError("Municipality CSV must contain 'name' or official RÚIAN 'NAZEV' column")
         names = {
-            (row.get("name") or "").strip()
+            (row.get(name_column) or "").strip()
             for row in reader
-            if (row.get("name") or "").strip()
+            if (row.get(name_column) or "").strip()
         }
     return sorted(names, key=str.casefold)
 
